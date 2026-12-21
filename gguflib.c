@@ -351,10 +351,20 @@ void gguf_do_with_value(gguf_ctx *ctx, uint32_t type, union gguf_value *val,
         if (callback)
             callback(privdata,GGUF_VALUE_TYPE_ARRAY_START,val,in_array,len);
         for (uint64_t j = 0; j < len; j++) {
+            uint64_t start = ctx->off;
             val = (union gguf_value*)(ctx->data+ctx->off);
-            gguf_do_with_value(ctx,etype,val,privdata,j+1,len,callback);
+            if (start < ctx->size)
+                gguf_do_with_value(ctx,etype,val,privdata,j+1,len,callback);
             /* As a side effect of calling gguf_do_with_value() ctx->off
-             * will be update, so 'val' will be set to the next element. */
+             * will be update, so 'val' will be set to the next element.
+             * If it didn't advance, the element type is unknown or we are at
+             * the end of the file: 'len' can't be trusted, stop parsing. */
+            if (ctx->off <= start) {
+                ctx->left_kv = 0;
+                ctx->left_tensors = 0;
+                errno = EINVAL;
+                break;
+            }
         }
         if (callback)
             callback(privdata,GGUF_VALUE_TYPE_ARRAY_END,NULL,in_array,len);
